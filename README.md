@@ -126,7 +126,7 @@ ASP.NET Core 환경변수 형식인 `Rag__DocsDir`, `Rag__DbPath` 등을 사용�
 - 절 번호가 중요하면 `section`, `paragraph`, `page`, `table_id` 같은 metadata를 보존합니다.
 - 부록/용어집/메시지 정의 표가 있다면 일반 본문과 구분할 metadata를 추가합니다.
 
-예상 metadata:
+아래는 목표 metadata 모양의 예시입니다. 이 값을 코드에 직접 하드코딩하라는 뜻이 아니라, 문서를 읽으면서 자동으로 추출한 값을 chunk metadata에 넣으라는 뜻입니다.
 
 ```csharp
 ["source"] = path,
@@ -138,6 +138,24 @@ ASP.NET Core 환경변수 형식인 `Rag__DocsDir`, `Rag__DbPath` 등을 사용�
 ```
 
 metadata를 잘 넣어야 나중에 `/query` 응답의 `sources`에서 "어느 문서의 어느 페이지/절에서 찾았는지"를 정확히 보여줄 수 있습니다.
+
+하드코딩하면 안 되는 예:
+
+```csharp
+metadata["section"] = "3.4";
+metadata["section_title"] = "Network Participation Groups";
+metadata["page"] = "18";
+```
+
+구현해야 하는 방향:
+
+```csharp
+metadata["section"] = detectedSectionNumber;
+metadata["section_title"] = detectedSectionTitle;
+metadata["page"] = detectedPageNumber;
+```
+
+즉, 문서 내용 자체를 코드에 넣는 것이 아니라 "문서 구조를 읽는 규칙"을 구현합니다. 예를 들어 PDF parser가 현재 페이지를 알려주면 그 값을 `page`에 넣고, 본문 줄이 `3.4 Network Participation Groups` 같은 제목 패턴과 일치하면 `section = 3.4`, `section_title = Network Participation Groups`를 추출합니다.
 
 ### 3. `DocumentChunker`에서 검색 단위를 문서 구조에 맞추기
 
@@ -172,13 +190,30 @@ metadata를 잘 넣어야 나중에 `/query` 응답의 `sources`에서 "어느 �
 Table 3-2 ...
 ```
 
-chunk metadata는 이런 식으로 유지하는 게 좋습니다.
+chunk metadata는 이런 식으로 유지하는 게 좋습니다. 아래 값도 예시이며, 실제로는 문서에서 감지한 값을 넣어야 합니다.
 
 ```csharp
 ["section"] = "3.4",
 ["section_title"] = "Network Participation Groups",
 ["page"] = "18"
 ```
+
+규칙 구현의 형태는 대략 다음과 같습니다.
+
+```csharp
+var sectionMatch = SectionHeadingPattern.Match(line);
+if (sectionMatch.Success)
+{
+    currentSection = sectionMatch.Groups["number"].Value;
+    currentSectionTitle = sectionMatch.Groups["title"].Value;
+}
+
+metadata["section"] = currentSection;
+metadata["section_title"] = currentSectionTitle;
+metadata["page"] = currentPage.ToString();
+```
+
+처음에는 단순한 정규식으로 시작하고, 실제 문서에서 제목/표/부록 패턴이 다양하면 규칙을 점진적으로 늘리면 됩니다.
 
 ### 4. `RagService`에서 답변 방식을 정하기
 
