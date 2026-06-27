@@ -1,0 +1,7 @@
+.vs/
+bin/
+obj/
+.env
+data/*.sqlite3
+data/*.sqlite3-*
+data/*.log
